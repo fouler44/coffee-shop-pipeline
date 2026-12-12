@@ -16,10 +16,6 @@ FILES = ('batch_001/orders.csv')
 ON_ERROR = 'ABORT_STATEMENT'
 FORCE = FALSE;
 
-
-USE ROLE ACCOUNTADMIN;
-USE WAREHOUSE COFFEE_SHOP_WH;
-
 COPY INTO COFFEE_SHOP.DEV.CUSTOMERS (
     customer_id, first_name, last_name, email, phone,
     birth_date, registered_at, marketing_opt_in, source_updated_at,
