@@ -35,6 +35,9 @@ Archivos de origen
   Prod reconstruye los seis lotes en orden y publica Gold para Power BI.
   Al migrar a Snowflake se sustituye la implementación en warehouse/, sin
   mantener dos implementaciones paralelas.
+- En Snowflake, CI valida dbt con datos de prueba ya preparados. Lee Bronze
+  desde `DEV_AIRFLOW_TEST`, clona las snapshots de referencia para conservar
+  el historial y escribe en un esquema transitorio distinto por ejecución.
 - Las tablas bronze se declaran como sources de dbt; los modelos siguientes usan
   source() y ref() según corresponda. Declarar sources no carga ni crea las tablas.
 - S3 conserva archivos; bronze conserva los registros cargados. Son garantías

@@ -7,9 +7,15 @@ coffee_shop:
       schema: dev
       threads: 4
     ci:
-      type: duckdb
-      path: "{{ env_var('COFFEE_DUCKDB_PATH', 'data/coffee_shop_ci.duckdb') }}"
-      schema: ci
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_CI_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_CI_USER') }}"
+      private_key_path: "{{ env_var('COFFEE_DBT_CI_KEY_PATH') }}"
+      private_key_passphrase: "{{ env_var('DBT_ENV_SECRET_SNOWFLAKE_CI_KEY_PASSPHRASE') }}"
+      role: COFFEE_DBT_CI_ROLE
+      warehouse: COFFEE_SHOP_WH
+      database: COFFEE_SHOP
+      schema: "{{ env_var('COFFEE_DBT_CI_SCHEMA') }}"
       threads: 4
     prod:
       type: duckdb

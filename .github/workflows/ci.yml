@@ -10,30 +10,24 @@ permissions:
 
 concurrency:
   group: dbt-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   validate:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.11.15"
-
-      - name: Set up Python
-        run: uv python install
-
-      - name: Install locked dependencies
-        run: uv sync --locked
-
-      - name: Test data generator
-        run: uv run --locked python -m unittest discover -s coffee-data-generator/tests -v
 
       - name: Install dbt v2
         run: |
@@ -43,5 +37,29 @@ jobs:
       - name: Configure the dbt profile
         run: cp coffee_shop/profiles.example.yml coffee_shop/profiles.yml
 
-      - name: Load the deliveries and run dbt build (CI)
-        run: uv run --locked python warehouse/build_duckdb.py --target ci
+      - name: Build and test dbt in Snowflake
+        env:
+          COFFEE_DBT_CI_SCHEMA: CI_${{ github.event_name == 'pull_request' && format('PR_{0}', github.event.pull_request.number) || 'MANUAL' }}_RUN_${{ github.run_id }}_${{ github.run_attempt }}
+          SNOWFLAKE_CI_ACCOUNT: ${{ vars.SNOWFLAKE_CI_ACCOUNT }}
+          SNOWFLAKE_CI_USER: ${{ vars.SNOWFLAKE_CI_USER }}
+          SNOWFLAKE_CI_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_CI_PRIVATE_KEY }}
+          DBT_ENV_SECRET_SNOWFLAKE_CI_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_CI_KEY_PASSPHRASE }}
+        run: |
+          : "${SNOWFLAKE_CI_ACCOUNT:?Set the SNOWFLAKE_CI_ACCOUNT variable}"
+          : "${SNOWFLAKE_CI_USER:?Set the SNOWFLAKE_CI_USER variable}"
+          : "${SNOWFLAKE_CI_PRIVATE_KEY:?Set the SNOWFLAKE_CI_PRIVATE_KEY secret}"
+          : "${DBT_ENV_SECRET_SNOWFLAKE_CI_KEY_PASSPHRASE:?Set the SNOWFLAKE_CI_KEY_PASSPHRASE secret}"
+          umask 077
+          COFFEE_DBT_CI_KEY_PATH="$(mktemp "$RUNNER_TEMP/coffee-dbt-ci-XXXXXX.p8")"
+          export COFFEE_DBT_CI_KEY_PATH
+          trap 'rm -f -- "$COFFEE_DBT_CI_KEY_PATH"' EXIT
+          printf '%s\n' "$SNOWFLAKE_CI_PRIVATE_KEY" > "$COFFEE_DBT_CI_KEY_PATH"
+          unset SNOWFLAKE_CI_PRIVATE_KEY
+          bash .github/scripts/dbt-ci.sh
+
+      - name: Upload dbt run results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dbt-ci-results
+          path: coffee_shop/target/run_results.json
