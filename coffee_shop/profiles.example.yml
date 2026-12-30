@@ -18,7 +18,13 @@ coffee_shop:
       schema: "{{ env_var('COFFEE_DBT_CI_SCHEMA') }}"
       threads: 4
     prod:
-      type: duckdb
-      path: "{{ env_var('COFFEE_DUCKDB_PATH', 'data/coffee_shop_prod.duckdb') }}"
-      schema: silver
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_PROD_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_PROD_USER') }}"
+      private_key_path: "{{ env_var('COFFEE_DBT_PROD_KEY_PATH') }}"
+      private_key_passphrase: "{{ env_var('DBT_ENV_SECRET_SNOWFLAKE_PROD_KEY_PASSPHRASE') }}"
+      role: DBT_ROLE
+      warehouse: COFFEE_SHOP_WH
+      database: COFFEE_SHOP
+      schema: SILVER
       threads: 4

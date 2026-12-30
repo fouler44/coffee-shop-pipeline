@@ -1,8 +1,6 @@
 name: Deploy dbt (Production)
 
 on:
-  push:
-    branches: ["main"]
   workflow_dispatch:
 
 permissions:
@@ -10,11 +8,11 @@ permissions:
 
 concurrency:
   group: dbt-production
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/add-airflow'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production
@@ -22,16 +20,13 @@ jobs:
     steps:
       - name: Checkout production revision
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.11.15"
-
-      - name: Set up Python and install locked dependencies
-        run: |
-          uv python install
-          uv sync --locked
 
       - name: Install dbt v2
         run: |
@@ -41,14 +36,29 @@ jobs:
       - name: Configure the dbt profile
         run: cp coffee_shop/profiles.example.yml coffee_shop/profiles.yml
 
-      - name: Load the deliveries and run dbt build (Prod)
-        run: uv run --locked python warehouse/build_duckdb.py --target prod
+      - name: Build and test dbt in Snowflake production
+        env:
+          SNOWFLAKE_PROD_ACCOUNT: ${{ vars.SNOWFLAKE_PROD_ACCOUNT }}
+          SNOWFLAKE_PROD_USER: ${{ vars.SNOWFLAKE_PROD_USER }}
+          SNOWFLAKE_PROD_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PROD_PRIVATE_KEY }}
+          DBT_ENV_SECRET_SNOWFLAKE_PROD_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PROD_KEY_PASSPHRASE }}
+        run: |
+          : "${SNOWFLAKE_PROD_ACCOUNT:?Set the SNOWFLAKE_PROD_ACCOUNT variable}"
+          : "${SNOWFLAKE_PROD_USER:?Set the SNOWFLAKE_PROD_USER variable}"
+          : "${SNOWFLAKE_PROD_PRIVATE_KEY:?Set the SNOWFLAKE_PROD_PRIVATE_KEY secret}"
+          : "${DBT_ENV_SECRET_SNOWFLAKE_PROD_KEY_PASSPHRASE:?Set the SNOWFLAKE_PROD_KEY_PASSPHRASE secret}"
+          umask 077
+          COFFEE_DBT_PROD_KEY_PATH="$(mktemp "$RUNNER_TEMP/coffee-dbt-prod-XXXXXX.p8")"
+          export COFFEE_DBT_PROD_KEY_PATH
+          trap 'rm -f -- "$COFFEE_DBT_PROD_KEY_PATH"' EXIT
+          printf '%s\n' "$SNOWFLAKE_PROD_PRIVATE_KEY" > "$COFFEE_DBT_PROD_KEY_PATH"
+          unset SNOWFLAKE_PROD_PRIVATE_KEY
+          dbt deps --project-dir coffee_shop --profiles-dir coffee_shop --target prod
+          dbt build --project-dir coffee_shop --profiles-dir coffee_shop --target prod
 
-      - name: Publish production database and Gold for Power BI
+      - name: Upload dbt run results
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: coffee-shop-prod-${{ github.sha }}
-          path: |
-            data/coffee_shop_prod.duckdb
-            data/coffee_shop_prod_gold/
-          if-no-files-found: error
+          name: dbt-prod-results-${{ github.sha }}
+          path: coffee_shop/target/run_results.json
