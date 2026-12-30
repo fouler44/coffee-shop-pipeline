@@ -5,22 +5,41 @@ from airflow.sdk import Param, dag, get_current_context, task
 
 logger = logging.getLogger(__name__)
 
+ENTORNOS = {
+    "prueba": {
+        "conexion": "coffee_shop_snowflake",
+        "esquema_bronze": "COFFEE_SHOP.DEV_AIRFLOW_TEST",
+        "target_dbt": "dev",
+    },
+    "prod": {
+        "conexion": "coffee_shop_snowflake_prod",
+        "esquema_bronze": "COFFEE_SHOP.BRONZE",
+        "target_dbt": "prod",
+    },
+}
+
+def configuracion_entorno():
+    entorno = get_current_context()["params"]["entorno"]
+    return ENTORNOS[entorno]
 
 @dag(
     schedule=None,
     params={
         "batch_id": Param("batch_001", type="string", pattern=r"^batch_[0-9]{3}$"),
+        "entorno": Param("prueba", type="string", enum=["prueba", "prod"]),
     },
+    max_active_runs=1
 )
-def buscar_csv():
-    ESQUEMA_DESTINO = "DEV_AIRFLOW_TEST"
-    
+def orchestrate():
+
     @task
     def listar_archivos():
         batch_id = get_current_context()["params"]["batch_id"]
         stage_path = f"@COFFEE_SHOP.BRONZE.COFFEE_SHOP_RAW_STAGE/{batch_id}/"
 
-        hook = SnowflakeHook(snowflake_conn_id="coffee_shop_snowflake")
+        config = configuracion_entorno()
+
+        hook = SnowflakeHook(snowflake_conn_id=config["conexion"])
         archivos = hook.get_records(f"LIST {stage_path}")
 
         esperados = {
@@ -52,9 +71,10 @@ def buscar_csv():
         batch_id = get_current_context()["params"]["batch_id"]
         logger.info("Cargando orders del lote %s", batch_id)
         
-        hook = SnowflakeHook(snowflake_conn_id="coffee_shop_snowflake")
+        config = configuracion_entorno()
+        hook = SnowflakeHook(snowflake_conn_id=config["conexion"])
         resultado = hook.run(f"""
-            COPY INTO {ESQUEMA_DESTINO}.ORDERS (
+            COPY INTO {config["esquema_bronze"]}.ORDERS (
                 order_id, customer_id, ordered_at, item_count, subtotal,
                 source_record_id, batch_id, delivered_at,
                 _batch_id, _source_file, _source_row_number, _ingested_at
@@ -77,9 +97,10 @@ def buscar_csv():
         batch_id = get_current_context()["params"]["batch_id"]
         logger.info("Cargando customers del lote %s", batch_id)
         
-        hook = SnowflakeHook(snowflake_conn_id="coffee_shop_snowflake")
+        config = configuracion_entorno()
+        hook = SnowflakeHook(snowflake_conn_id=config["conexion"])
         resultado = hook.run(f"""
-            COPY INTO {ESQUEMA_DESTINO}.CUSTOMERS (
+            COPY INTO {config["esquema_bronze"]}.CUSTOMERS (
                 customer_id, first_name, last_name, email, phone,
                 birth_date, registered_at, marketing_opt_in, source_updated_at,
                 source_record_id, batch_id, delivered_at,
@@ -104,9 +125,10 @@ def buscar_csv():
         batch_id = get_current_context()["params"]["batch_id"]
         logger.info("Cargando products del lote %s", batch_id)
         
-        hook = SnowflakeHook(snowflake_conn_id="coffee_shop_snowflake")
+        config = configuracion_entorno()
+        hook = SnowflakeHook(snowflake_conn_id=config["conexion"])
         resultado = hook.run(f"""
-            COPY INTO {ESQUEMA_DESTINO}.PRODUCTS (
+            COPY INTO {config["esquema_bronze"]}.PRODUCTS (
                 product_id, sku, name, category, size, price,
                 sales_weight, active, source_updated_at,
                 source_record_id, batch_id, delivered_at,
@@ -131,9 +153,10 @@ def buscar_csv():
         batch_id = get_current_context()["params"]["batch_id"]
         logger.info("Cargando order_items del lote %s", batch_id)
         
-        hook = SnowflakeHook(snowflake_conn_id="coffee_shop_snowflake")
+        config = configuracion_entorno()
+        hook = SnowflakeHook(snowflake_conn_id=config["conexion"])
         resultado = hook.run(f"""
-            COPY INTO {ESQUEMA_DESTINO}.ORDER_ITEMS (
+            COPY INTO {config["esquema_bronze"]}.ORDER_ITEMS (
                 order_item_id, order_id, product_id, quantity, unit_price, line_total,
                 source_record_id, batch_id, delivered_at,
                 _batch_id, _source_file, _source_row_number, _ingested_at
@@ -156,9 +179,10 @@ def buscar_csv():
         batch_id = get_current_context()["params"]["batch_id"]
         logger.info("Cargando payments del lote %s", batch_id)
         
-        hook = SnowflakeHook(snowflake_conn_id="coffee_shop_snowflake")
+        config = configuracion_entorno()
+        hook = SnowflakeHook(snowflake_conn_id=config["conexion"])
         resultado = hook.run(f"""
-            COPY INTO {ESQUEMA_DESTINO}.PAYMENTS (
+            COPY INTO {config["esquema_bronze"]}.PAYMENTS (
                 payment_id, order_id, payment_method, amount, status, paid_at,
                 source_record_id, batch_id, delivered_at,
                 _batch_id, _source_file, _source_row_number, _ingested_at
@@ -178,20 +202,22 @@ def buscar_csv():
         
     @task.bash
     def build_silver_dbt():
+        target = configuracion_entorno()["target_dbt"]
         return (
-            "dbt build --select \"source:bronze\" \"path:models/silver\" \"path:snapshots\" "
+            f"dbt build --select \"source:bronze\" \"path:models/silver\" \"path:snapshots\" "
             "--project-dir /opt/airflow/coffee_shop "
             "--profiles-dir /opt/airflow/coffee_shop "
-            "--target dev --indirect-selection cautious"
+            f"--target {target} --indirect-selection cautious"
         )
         
     @task.bash
     def build_gold_dbt():
+        target = configuracion_entorno()["target_dbt"]
         return (
             "dbt build --select \"path:models/gold\" "
             "--project-dir /opt/airflow/coffee_shop "
             "--profiles-dir /opt/airflow/coffee_shop "
-            "--target dev"
+            f"--target {target}"
         )
 
     (
@@ -205,4 +231,4 @@ def buscar_csv():
         >> build_gold_dbt()
     )
 
-buscar_csv()
+orchestrate()
