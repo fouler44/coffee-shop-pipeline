@@ -2,9 +2,15 @@ coffee_shop:
   target: dev
   outputs:
     dev:
-      type: duckdb
-      path: data/coffee_shop.duckdb
-      schema: dev
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      private_key_path: "{{ env_var('COFFEE_DBT_KEY_PATH') }}"
+      private_key_passphrase: "{{ env_var('DBT_ENV_SECRET_SNOWFLAKE_KEY_PASSPHRASE') }}"
+      role: DBT_ROLE
+      warehouse: COFFEE_SHOP_WH
+      database: COFFEE_SHOP
+      schema: "{{ env_var('COFFEE_DBT_SCHEMA', 'DEV') }}"
       threads: 4
     ci:
       type: snowflake

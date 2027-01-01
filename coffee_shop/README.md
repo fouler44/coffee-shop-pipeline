@@ -1,12 +1,18 @@
-# 🥪 The Jaffle Shop 🦘
+# Coffee Shop en dbt
 
-_powered by the dbt Fusion engine_
+El proyecto construye tablas Silver y Gold en Snowflake y conserva el historial
+de clientes y productos con snapshots SCD tipo 2. Las cinco tablas Bronze
+declaradas como sources se aprovisionan y cargan por separado.
 
-Welcome! This is a sandbox project for exploring the basic functionality of Fusion. It's based on a fictional restaurant called the Jaffle Shop that serves [jaffles](https://en.wikipedia.org/wiki/Pie_iron).
+Consulta el [README principal](../README.md#entornos-de-dbt) para configurar el
+perfil, elegir el esquema y preparar las fuentes. Una vez que Bronze esté
+cargado en `DEV`, ejecuta estos comandos desde la raíz del repositorio.
 
-To get started:
-1. Set up your database connection in `~/.dbt/profiles.yml`. If you got here by running `dbt init`, you should already be good to go.
-2. Run `dbt build`. That's it!
+```powershell
+dbt deps --project-dir coffee_shop --profiles-dir coffee_shop --target dev
+dbt build --project-dir coffee_shop --profiles-dir coffee_shop --target dev
+```
 
-> [!NOTE]
-> If you're brand-new to dbt, we recommend starting with the [dbt Learn](https://learn.getdbt.com/) platform. It's a free, interactive way to learn dbt, and it's a great way to get started if you're new to the tool.
+Para observar cada versión en las snapshots, ejecuta el build después de cada
+lote. En el entorno compartido de prueba y en producción, Airflow coordina esa
+secuencia.
