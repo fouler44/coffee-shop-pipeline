@@ -2,17 +2,35 @@ coffee_shop:
   target: dev
   outputs:
     dev:
-      type: duckdb
-      path: data/coffee_shop.duckdb
-      schema: dev
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      private_key_path: "{{ env_var('COFFEE_DBT_KEY_PATH') }}"
+      private_key_passphrase: "{{ env_var('DBT_ENV_SECRET_SNOWFLAKE_KEY_PASSPHRASE') }}"
+      role: DBT_ROLE
+      warehouse: COFFEE_SHOP_WH
+      database: COFFEE_SHOP
+      schema: "{{ env_var('COFFEE_DBT_SCHEMA', 'DEV') }}"
       threads: 4
     ci:
-      type: duckdb
-      path: "{{ env_var('COFFEE_DUCKDB_PATH', 'data/coffee_shop_ci.duckdb') }}"
-      schema: ci
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_CI_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_CI_USER') }}"
+      private_key_path: "{{ env_var('COFFEE_DBT_CI_KEY_PATH') }}"
+      private_key_passphrase: "{{ env_var('DBT_ENV_SECRET_SNOWFLAKE_CI_KEY_PASSPHRASE') }}"
+      role: COFFEE_DBT_CI_ROLE
+      warehouse: COFFEE_SHOP_WH
+      database: COFFEE_SHOP
+      schema: "{{ env_var('COFFEE_DBT_CI_SCHEMA') }}"
       threads: 4
     prod:
-      type: duckdb
-      path: "{{ env_var('COFFEE_DUCKDB_PATH', 'data/coffee_shop_prod.duckdb') }}"
-      schema: silver
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_PROD_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_PROD_USER') }}"
+      private_key_path: "{{ env_var('COFFEE_DBT_PROD_KEY_PATH') }}"
+      private_key_passphrase: "{{ env_var('DBT_ENV_SECRET_SNOWFLAKE_PROD_KEY_PASSPHRASE') }}"
+      role: DBT_ROLE
+      warehouse: COFFEE_SHOP_WH
+      database: COFFEE_SHOP
+      schema: SILVER
       threads: 4

@@ -1,25 +1,25 @@
 # Coffee shop: datos para un pipeline incremental y SCD tipo 2
 
 Simulación reproducible de enero a junio de 2025. El generador produce seis
-entregas mensuales con cambios de negocio y errores controlados. Los scripts de
-`warehouse/` cargan Bronze en DuckDB. dbt construye Silver, las snapshots SCD
-y las tablas Gold para análisis.
+entregas mensuales con cambios de negocio y errores controlados. Airflow carga
+los CSV de S3 en Snowflake Bronze. dbt construye Silver, las snapshots SCD y
+las tablas Gold que consume Power BI.
 
 ## Entornos de dbt
 
-Cada target usa un archivo DuckDB distinto. La macro `generate_schema_name`
-agrupa las salidas de dbt en un esquema para `dev` y `ci`. El source de Bronze
-resuelve su esquema según el target y la ingesta debe escribir en ese mismo
-esquema.
+Todos los targets usan la base `COFFEE_SHOP` y el warehouse `COFFEE_SHOP_WH`.
+La macro `generate_schema_name` decide dónde escribe dbt. El source de Bronze
+resuelve por separado desde dónde lee.
 
-| Target | Archivo predeterminado | Esquemas |
-|---|---|---|
-| `dev` | `data/coffee_shop.duckdb` | Todas las capas en `dev` |
-| `ci` | `data/coffee_shop_ci.duckdb` | Todas las capas en `ci` |
-| `prod` | `data/coffee_shop_prod.duckdb` | `bronze`, `silver` (incluye snapshots), `gold` |
+| Uso | Target | Bronze que lee dbt | Salidas de dbt |
+|---|---|---|---|
+| Desarrollo local | `dev` | `DEV` por defecto | El esquema del target |
+| Airflow en prueba | `dev` | `DEV_AIRFLOW_TEST` | `DEV_AIRFLOW_TEST` |
+| GitHub Actions | `ci` | `DEV_AIRFLOW_TEST` | Un esquema transitorio por ejecución |
+| Airflow en producción | `prod` | `BRONZE` | `SILVER` (incluye snapshots) y `GOLD` |
 
 Desde la raíz del repositorio, instala las dependencias fijadas en `uv.lock`.
-GitHub Actions usa dbt v2.0.9, que incorpora el adaptador de DuckDB.
+GitHub Actions y Airflow usan dbt v2.0.9 con el adaptador de Snowflake.
 
 ```powershell
 uv sync --locked
@@ -28,51 +28,78 @@ dbt --version
 ```
 
 Si todavía no tienes un perfil local, copia `coffee_shop/profiles.example.yml` a
-`coffee_shop/profiles.yml`. Si ya tienes uno, puedes incorporar los targets que
-te falten conservando los valores de tu perfil. Git ignora el perfil local.
+`coffee_shop/profiles.yml`. Git ignora el perfil local. El target `dev` lee estas
+variables del entorno donde ejecutas dbt.
+
+- `SNOWFLAKE_ACCOUNT` y `SNOWFLAKE_USER` identifican la cuenta y el usuario.
+- `COFFEE_DBT_KEY_PATH` indica la ruta de la clave privada.
+- `DBT_ENV_SECRET_SNOWFLAKE_KEY_PASSPHRASE` contiene la frase de la clave.
+- `COFFEE_DBT_SCHEMA` es opcional para desarrollo local. Para Airflow en prueba
+  debe valer `DEV_AIRFLOW_TEST` dentro del contenedor para que dbt lea las tablas
+  que carga el DAG.
 
 ```powershell
 Copy-Item coffee_shop/profiles.example.yml coffee_shop/profiles.yml
 dbt deps --project-dir coffee_shop --profiles-dir coffee_shop --target dev
 ```
 
-Para iniciar Bronze en desarrollo, ejecuta lo siguiente desde la raíz. Después
-puedes cargar un CSV con `warehouse/03_load_bronze.py --batch batch_001 --entity customers`.
+## Aprovisionamiento
 
-```powershell
-uv run --locked python warehouse/01_setup.py
-uv run --locked python warehouse/02_bronze_tables.py
+Los scripts [`01_setup.sql`](warehouse/01_setup.sql),
+[`02_storage_integration.sql`](warehouse/02_storage_integration.sql) y
+[`03_stage_and_formats.sql`](warehouse/03_stage_and_formats.sql) definen la
+infraestructura inicial y el stage común para los CSV de S3.
+[`04_bronze_tables.sql`](warehouse/04_bronze_tables.sql) crea las cinco tablas
+Bronze en `DEV` por defecto. Para aprovisionar Airflow, ejecuta el mismo archivo
+una vez por destino. Antes de cada ejecución, selecciona el esquema en la
+misma sesión de Snowflake.
+
+```sql
+SET COFFEE_BRONZE_SCHEMA = 'DEV_AIRFLOW_TEST';
+-- Ejecutar warehouse/04_bronze_tables.sql en esta misma sesión.
+
+SET COFFEE_BRONZE_SCHEMA = 'BRONZE';
+-- Ejecutar warehouse/04_bronze_tables.sql en esta misma sesión.
 ```
 
-## CI y despliegue de producción
+Si ya seleccionaste un destino en esta sesión, ejecuta
+`UNSET COFFEE_BRONZE_SCHEMA;` para volver al valor predeterminado. El archivo
+concede a `DBT_ROLE` el permiso de consultar las cinco tablas seleccionadas.
 
-CI valida los PR hacia `main` en un runner limpio. Ejecuta las pruebas del
-generador, carga las cinco entidades de cada lote en un archivo DuckDB aislado
-y ejecuta `dbt build` después de cada lote. Así se prueban también las versiones
-que capturan las snapshots.
+Después de crear el stage y las tablas Bronze de prueba y producción, ejecuta
+[`07_runtime_grants.sql`](warehouse/07_runtime_grants.sql) como
+`ACCOUNTADMIN`. Completa los permisos de `DBT_ROLE` para que Airflow lea el
+stage y cargue las cinco tablas de cada entorno, y para que dbt cree modelos y
+snapshots en `DEV_AIRFLOW_TEST`. Los permisos de dbt sobre `SILVER` y `GOLD`
+se conceden en `01_setup.sql`.
 
-El despliegue se ejecuta cuando se actualiza `main` o se lanza manualmente desde
-esa rama. Reconstruye los seis lotes sintéticos en orden y publica el archivo de
-producción y las tablas Gold en Parquet como artefacto de la ejecución.
-En GitHub, abre **Actions → Deploy dbt (Production)**, elige una ejecución
-exitosa y descarga `coffee-shop-prod-<commit>` de **Artifacts**. Los artefactos
-tienen la retención configurada en el repositorio.
+El mismo script configura `COFFEE_POWERBI_ROLE` con acceso de lectura a las
+tablas actuales y futuras de `COFFEE_SHOP.GOLD`. Las actuales se habilitan
+de inmediato y las nuevas, incluidas las que dbt reemplaza con
+`CREATE OR REPLACE TABLE` sin `COPY GRANTS`, heredan el permiso de Snowflake.
+Asigna ese rol al usuario que se conecte desde Power BI si todavía no lo tiene.
 
-Para obtener los mismos archivos localmente, ejecuta desde la raíz:
+[`06_ci_role.sql`](warehouse/06_ci_role.sql) concede a CI acceso a las fuentes
+Bronze y a las snapshots de prueba existentes. Ejecútalo después de que el
+primer build de prueba haya creado esas snapshots.
 
-```powershell
-uv run --locked python warehouse/build_duckdb.py --target prod
-```
+## Carga y validación
 
-El script requiere una ruta de base nueva. Para conservar una construcción anterior,
-usa `--database data/otra_revision.duckdb`. También puedes reproducir CI localmente
-con `--target ci`.
+Con los cinco CSV del lote en el prefijo `raw/batch_NNN/` de S3 y las conexiones
+de Snowflake configuradas, lanza el DAG [`orchestrate`](airflow/dags/orchestrate.py)
+con `batch_id` y `entorno` (`prueba` o `prod`). El DAG comprueba los nombres de
+archivo en el stage, carga Bronze, ejecuta Silver y las snapshots, y construye
+Gold. Para reproducir la historia en un destino limpio, ejecuta
+`batch_001` a `batch_006` en orden y espera a que termine el DAG de cada lote.
 
-Consulta el [reporte de Power BI](powerbi/README.md) para abrir el archivo
-`.pbix` y actualizarlo con los Parquet de Gold. La producción
-provisional se reconstruye desde los lotes sintéticos en cada despliegue. Cuando
-el proyecto migre a S3 y Snowflake, se sustituirá esta implementación de
-`warehouse/` y Power BI podrá leer Gold desde Snowflake.
+El [workflow de CI](.github/workflows/ci.yml) valida dbt en PR del mismo repositorio
+hacia `main` y admite ejecución manual. Lee Bronze de `DEV_AIRFLOW_TEST`, clona
+las snapshots de ese esquema, ejecuta `dbt build` y limpia el esquema transitorio
+de la ejecución. Las pruebas del generador se ejecutan localmente con el comando
+de la sección siguiente.
+
+Cuando termine el build de producción, actualiza el
+[reporte de Power BI](powerbi/README.md) desde `COFFEE_SHOP.GOLD`.
 
 ## Ejecutar el generador
 

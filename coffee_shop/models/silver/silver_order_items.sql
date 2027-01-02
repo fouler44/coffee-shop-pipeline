@@ -28,7 +28,7 @@ clean as (
         line_total :: decimal(12, 2) as line_total,
         source_record_id,
         batch_id,
-        delivered_at :: timestamp as delivered_at,
+        delivered_at :: timestamp_ntz as delivered_at,
         _batch_id,
         _source_file,
         _source_row_number,

@@ -27,14 +27,15 @@ Archivos de origen
   -> dbt gold: modelos para análisis
 ```
 
-- Usar una base de datos: en dev todas las capas comparten el esquema dev;
-  en prod se separan en bronze, silver y gold. La macro generate_schema_name
-  usa target.schema en dev/ci y el esquema personalizado en prod. Los sources
-  y la ingesta deben configurarse por entorno aparte; la macro no los redirige.
-  DuckDB es temporal. Mientras tanto, dev, CI y prod usan archivos separados.
-  Prod reconstruye los seis lotes en orden y publica Gold para Power BI.
-  Al migrar a Snowflake se sustituye la implementación en warehouse/, sin
-  mantener dos implementaciones paralelas.
+- Usar la base `COFFEE_SHOP`. El target `dev` lee y escribe en `DEV` por
+  defecto. Airflow en prueba carga `DEV_AIRFLOW_TEST` y ejecuta ese target con
+  el mismo esquema. En producción Airflow carga `BRONZE` y dbt escribe en
+  `SILVER` (incluye snapshots) y `GOLD`. La macro generate_schema_name aplica
+  a las salidas de dbt. Los sources y la ingesta se configuran por entorno.
+  DuckDB es una referencia histórica durante el corte.
+- En Snowflake, CI valida dbt con datos de prueba ya preparados. Lee Bronze
+  desde `DEV_AIRFLOW_TEST`, clona las snapshots de referencia para conservar
+  el historial y escribe en un esquema transitorio distinto por ejecución.
 - Las tablas bronze se declaran como sources de dbt; los modelos siguientes usan
   source() y ref() según corresponda. Declarar sources no carga ni crea las tablas.
 - S3 conserva archivos; bronze conserva los registros cargados. Son garantías
@@ -71,10 +72,10 @@ Archivos de origen
 
 ## Estado y límites de este contexto
 
-Esta es una decisión de diseño, no una afirmación de que S3 y Snowflake estén
-configurados. Antes de describir el estado real, revisar los archivos pertinentes.
-El README documenta el flujo con seis lotes CSV, DuckDB y dbt. Distinguir esta
-implementación temporal de la arquitectura objetivo.
+Los seis lotes de producción se conciliaron en Snowflake y se verificó el
+refresco de Power BI Desktop desde Gold. El README describe el flujo con Airflow
+y dbt. Para el estado del aprovisionamiento y del corte, revisar los archivos
+pertinentes y la guía de migración.
 
 Formato acordado: CSV UTF-8 con encabezado, nulos `\N` y booleanos `true`/`false`.
 Leer README.md para el contrato de datos. Usar solo los datos raw como entrada al
