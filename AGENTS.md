@@ -78,8 +78,8 @@ y dbt. Para el estado del aprovisionamiento y del corte, revisar los archivos
 pertinentes y la guía de migración.
 
 Formato acordado: CSV UTF-8 con encabezado, nulos `\N` y booleanos `true`/`false`.
-Leer README.md para el contrato de datos. Usar solo los datos raw como entrada al
-pipeline; reference sirve para validación y no para completar o corregir el origen.
+Consultar el contrato de datos en `coffee-data-generator/README.md`. Usar solo
+los datos raw como entrada al pipeline. `reference` sirve para validación.
 No confundir los modelos y seeds de ejemplo de Jaffle Shop con el pipeline objetivo.
 
 Mantener este archivo breve. Cuando el usuario acepte un cambio de arquitectura,

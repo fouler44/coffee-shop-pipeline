@@ -2,8 +2,9 @@
 
 Esta guía parte de la implementación de Coffee Shop con seis lotes CSV,
 Bronze en DuckDB y un build de dbt después de cada lote. Power BI Desktop ya
-lee Gold de producción en Snowflake. El [README](README.md) define el contrato
-de los datos.
+lee Gold de producción en Snowflake. El
+[README del generador](coffee-data-generator/README.md#contrato-de-las-fuentes)
+define el contrato de los datos.
 
 ```text
 Generador → S3 (CSV originales) → COPY INTO → Snowflake Bronze
@@ -105,8 +106,8 @@ consume Gold.
 - [x] **Ejecutar la carga y dbt con Airflow.** El
   [DAG](airflow/dags/orchestrate.py) recibe lote y entorno, carga los cinco
   archivos exactos y ejecuta las transformaciones.
-- [ ] Retirar los scripts de DuckDB y su dependencia de `pyproject.toml` y
-  `uv.lock` al completar el corte.
+- [x] Retirar los scripts de DuckDB y su dependencia de `pyproject.toml` y
+  `uv.lock`.
 - [x] **Definir el formato CSV.** `CSV_FMT` usa UTF-8, coma, una línea de
   encabezado, comillas dobles y campos multilínea. Define
   `ESCAPE_UNENCLOSED_FIELD = NONE`, `NULL_IF = ('\\N')`,
@@ -239,7 +240,8 @@ selección de nuevos registros teniendo en cuenta entregas tardías y reintentos
 - [x] Configurar [`ci.yml`](.github/workflows/ci.yml) para validar dbt en
   Snowflake con un esquema aislado por ejecución y los datos de prueba de
   Airflow. El workflow usa credenciales en PR del mismo repositorio y en
-  ejecuciones manuales. El comando de pruebas del generador está en el README.
+  ejecuciones manuales. El comando de pruebas está en el
+  [README del generador](coffee-data-generator/README.md#ejecutar-el-generador).
 - [x] **Confirmar CI en GitHub Actions.** La ejecución del 30 de diciembre de
   2026 para el commit `cfa1183` de `add-airflow` completó el paso de build y
   pruebas de dbt en Snowflake y publicó `dbt-ci-results`.
